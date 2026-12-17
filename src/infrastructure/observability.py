@@ -27,6 +27,8 @@ so you can turn tracing off without touching any code.
 from loguru import logger
 import os
 from typing import Optional
+# Global observability configuration cache
+_ENABLED = None
 
 
 def _is_enabled() -> bool:

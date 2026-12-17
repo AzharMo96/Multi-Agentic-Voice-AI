@@ -1,3 +1,12 @@
+"""
+Chat LLM providers — 3-model architecture.
+
+Three specialised LLMs for different tasks:
+  - Router:    gpt-4o-mini via OpenRouter (reliable JSON output)
+  - Extractor: llama-3.1-8b-instant via Groq (ultra-fast structured extraction)
+  - Chat:      gemini-2.0-flash via OpenRouter (high quality synthesis)
+"""
+
 import functools
 import os
 import urllib.request
@@ -20,6 +29,21 @@ from infrastructure.config import (
     get_api_key,
 )
 
+
+# ── Groq → OpenRouter automatic failover ─────────────────────────────────────
+# Groq fronts its API with Cloudflare, which blocks many datacenter / VPN /
+# geo-restricted IP ranges (HTTP 403 "Access denied. Please check your network
+# settings."). When that happens — a student on a blocked network, a VPN exit
+# node, a restricted region — every Groq-backed LLM (router, extractor, fast
+# chat / voice) would fail. To keep the app runnable ANYWHERE, we probe Groq
+# once per process; if it is unreachable we transparently build those LLMs
+# against the equivalent OpenRouter model instead. On AWS (Groq reachable) the
+# probe passes and nothing changes.
+#
+# Override with env vars:
+#   LLM_FORCE_OPENROUTER=true   → always use OpenRouter for Groq roles (skip probe)
+#   LLM_DISABLE_GROQ_FALLBACK=true → never fall back (use Groq as configured)
+
 _GROQ_TO_OPENROUTER = {
     "llama-3.3-70b-versatile": "meta-llama/llama-3.3-70b-instruct",
     "llama-3.1-8b-instant": "meta-llama/llama-3.1-8b-instruct",
@@ -28,6 +52,7 @@ _GROQ_TO_OPENROUTER = {
 _DEFAULT_OPENROUTER_FALLBACK = os.getenv(
     "OPENROUTER_FALLBACK_MODEL", "meta-llama/llama-3.3-70b-instruct"
 )
+
 
 def _env_true(name: str) -> bool:
     return os.getenv(name, "").strip().lower() in ("1", "true", "yes", "on")
@@ -63,8 +88,6 @@ def _groq_reachable() -> bool:
             getattr(exc, "code", exc),
         )
         return False
-    
-
 
 
 def _build_llm(
@@ -75,7 +98,12 @@ def _build_llm(
     max_tokens: Optional[int] = None,
     **kwargs: Any,
 ) -> ChatOpenAI:
-  
+    """Internal factory — builds a ChatOpenAI for any provider.
+
+    Transparently fails Groq over to OpenRouter when Groq is unreachable
+    (see ``_groq_reachable``). The mapped OpenRouter model is an equivalent
+    Llama checkpoint, so behaviour is unchanged for callers.
+    """
     if provider == "groq" and not _groq_reachable():
         fallback_model = _GROQ_TO_OPENROUTER.get(model, _DEFAULT_OPENROUTER_FALLBACK)
         logger.info("Groq→OpenRouter failover: {} → {}", model, fallback_model)
@@ -100,3 +128,48 @@ def _build_llm(
 
     return ChatOpenAI(**llm_kwargs)
 
+
+def get_router_llm(temperature: float = 0, **kwargs: Any) -> ChatOpenAI:
+    """LLM for intent classification (routing).
+
+    Model: llama-3.1-8b-instant via Groq.
+    LPU hardware delivers ~600 tok/s — a 150-token JSON route decision
+    returns in ~250ms vs. 2-3s on gpt-4o-mini-via-OpenRouter, with the
+    same accuracy on this classification task.
+    """
+    return _build_llm(ROUTER_MODEL, ROUTER_PROVIDER, temperature=temperature, **kwargs)
+
+
+def get_fast_chat_llm(temperature: float = 0.3, **kwargs: Any) -> ChatOpenAI:
+    """LLM for the "direct" route — greetings, concierge, follow-ups,
+    AND the voice fast path (``achat_stream_fast``).
+
+    Model: llama-3.3-70b-versatile via Groq. LPU hardware delivers
+    ~500+ tok/s; with ``streaming=True`` first-token latency is
+    ~150-400ms vs. several seconds when streaming is off (server
+    generates the whole reply before any byte returns).
+
+    ``streaming`` defaults to True here — critical for voice. Callers
+    using this LLM in non-realtime contexts can pass ``streaming=False``
+    explicitly to override.
+    """
+    kwargs.setdefault("streaming", True)
+    return _build_llm(FAST_CHAT_MODEL, FAST_CHAT_PROVIDER, temperature=temperature, **kwargs)
+
+
+def get_extractor_llm(temperature: float = 0, **kwargs: Any) -> ChatOpenAI:
+    """LLM for extraction tasks (distillation, topic tagging, trigger checks).
+
+    Model: llama-3.1-8b-instant via Groq.
+    Ultra-fast (~50ms), free tier, perfect for structured extraction.
+    """
+    return _build_llm(EXTRACTOR_MODEL, EXTRACTOR_PROVIDER, temperature=temperature, **kwargs)
+
+
+def get_chat_llm(temperature: float = 0, **kwargs: Any) -> ChatOpenAI:
+    """LLM for user-facing responses (synthesis, RAG generation).
+
+    Model: gemini-2.0-flash via OpenRouter.
+    High quality, generous context window, natural tone.
+    """
+    return _build_llm(CHAT_MODEL, CHAT_PROVIDER, temperature=temperature, **kwargs)

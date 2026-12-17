@@ -20,7 +20,7 @@ from infrastructure.config import (
 )
 
 
-_drant_client :Optional[QdrantClient] =None
+_qdrant_client :Optional[QdrantClient] =None
 
 def get_qdrant_client() -> QdrantClient:
     """

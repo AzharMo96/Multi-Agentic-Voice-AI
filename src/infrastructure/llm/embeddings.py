@@ -1,3 +1,20 @@
+"""
+Embedding providers.
+
+Two flavours, picked by call site:
+
+  ``get_default_embeddings()`` — OpenAI ``text-embedding-3-*`` (1536 dims).
+      Used for the long-term memory store and the RAG knowledge-base
+      index, where semantic quality across a large corpus matters more
+      than per-query latency.
+
+  ``get_local_embedder()`` — sentence-transformers ``all-MiniLM-L6-v2``
+      (384 dims). Used **only** for the CAG cache short-circuit on the
+      chat hot path: zero network latency, ~30 ms per query vs. ~1 s
+      for the OpenAI round-trip from Sri Lanka. The model is loaded
+      once and re-used for the lifetime of the process.
+"""
+
 from threading import Lock
 from typing import Any, List, Optional
 
@@ -7,6 +24,7 @@ from loguru import logger
 from infrastructure.config import EMBEDDING_MODEL, PROVIDER, OPENROUTER_BASE_URL, get_api_key
 
 
+# ── OpenAI (default) ────────────────────────────────────────────────
 
 def get_default_embeddings(
     batch_size: int = 100,
@@ -27,6 +45,7 @@ def get_default_embeddings(
     return OpenAIEmbeddings(**llm_kwargs)
 
 
+# ── Local (CAG cache only) ──────────────────────────────────────────
 
 LOCAL_EMBED_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 LOCAL_EMBED_DIM = 384

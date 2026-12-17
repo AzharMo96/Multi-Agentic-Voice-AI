@@ -195,7 +195,7 @@ seed-procedures:
 
 query-crm:
 	@echo "╔════════════════════════════════════════════════════════════════╗"
-	@echo "║              CRM Database Statistics (Supabase)               ║"
+	@echo "║              CRM Database Statistics (Supabase)                ║"
 	@echo "╚════════════════════════════════════════════════════════════════╝"
 	@echo ""
 	@PYTHONPATH=src python -c "\
