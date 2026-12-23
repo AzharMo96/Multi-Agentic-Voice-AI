@@ -90,18 +90,21 @@ async def register(req:PatientRegisterRequest)->Patient:
         s=_session()
         try:
             now=int(time.time())
-            p=Patient(
-                patient_id=str(uuid.uuid4())
-                external_user_id=canonical,
-                full_name=req.full_name.strip(),
-                dob=req.dob,
-                gender=req.gender,
-                phone= display_phone(canonical),
-                email=None,
-                notes=None,
-                active=1,
-                created_at=now,
-                update_at=now)
+      
+            
+            p = Patient(
+            patient_id=str(uuid.uuid4()),
+            external_user_id=canonical,
+            full_name=req.full_name.strip(),
+            dob=req.dob,
+            gender=req.gender,
+            phone=display_phone(canonical),
+            email=None,
+            notes=None,
+            active=1,
+            created_at=now,
+            updated_at=now,
+            )
             
             s.add(p)
             s.commit()
